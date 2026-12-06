@@ -1,6 +1,5 @@
 /* SSM_Builder lite: the page. The model and the shapes are computed in worker.js (lite_core.js). */
 import * as THREE from "three";
-import { TrackballControls } from "three/addons/controls/TrackballControls.js";
 
 const $ = (id) => document.getElementById(id);
 const st = { meta: null, N: 0, z: [], eps: [], expected: false, sampler: 0, color: "thickness", edges: false, step: 3, modes: 0,
@@ -16,21 +15,68 @@ view.appendChild(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 1, 5000);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); camera.add(sun); sun.position.set(0.4, 0.6, 1); scene.add(camera);
-// free rotation (trackball): no fixed up axis, so the shape turns past the top and bottom; one finger turns, pinch zooms; no moving
-const controls = new TrackballControls(camera, renderer.domElement);
-controls.rotateSpeed = 2.5; controls.zoomSpeed = 1.2; controls.noPan = true;
-controls.staticMoving = false; controls.dynamicDampingFactor = 0.2; controls.keys = [];
-const geom = new THREE.BufferGeometry();
+// Turning the shape. Swipe left to right: the shape turns by +theta about its own z axis (the frame's FZ, right-hand rule:
+// counter-clockwise seen from +z), whatever the view. Swipe down: the shape turns about the screen's horizontal axis, the front
+// moving down, with no stop at the top or bottom. One finger turns, two fingers pinch to zoom, the wheel zooms; no moving.
+// Speed: a swipe across the full width of the view turns 2.5 rad (143 deg); a short glide continues after the finger lifts.
+class TurnControls {
+  constructor(cam, el) {
+    Object.assign(this, { cam, el, target: new THREE.Vector3(), axis: new THREE.Vector3(0, 0, 1), speed: 1.25,
+                          minDistance: 0, maxDistance: Infinity, vel: [0, 0], last: 0, ptrs: new Map(), pinch: 0, onstart: null });
+    el.style.touchAction = "none";
+    el.addEventListener("pointerdown", (e) => {
+      el.setPointerCapture(e.pointerId); this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.vel = [0, 0]; this.pinch = this.spread(); if (this.onstart) this.onstart();
+    });
+    el.addEventListener("pointermove", (e) => {
+      const p = this.ptrs.get(e.pointerId); if (!p) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      if (this.ptrs.size === 1) {
+        const k = 2 * this.speed / Math.max(el.clientWidth, 1);
+        const cap = (v) => Math.max(-0.05, Math.min(0.05, v));                       // glide at most ~0.05 rad per frame
+        this.vel = [cap(dx * k), cap(dy * k)]; this.last = performance.now(); this.turn(dx * k, dy * k);
+      } else if (this.ptrs.size === 2) {
+        const s = this.spread(); if (this.pinch > 0 && s > 0) this.zoom(this.pinch / s); this.pinch = s;
+      }
+    });
+    const up = (e) => {
+      this.ptrs.delete(e.pointerId); this.pinch = this.spread();
+      if (this.ptrs.size || performance.now() - this.last > 80) this.vel = [0, 0];   // no glide after a pause or a pinch
+    };
+    el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
+    el.addEventListener("wheel", (e) => { e.preventDefault(); if (this.onstart) this.onstart(); this.zoom(Math.exp(e.deltaY * 0.0015)); },
+                        { passive: false });
+  }
+  spread() { const p = [...this.ptrs.values()]; return p.length === 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; }
+  turn(a, b) {               // the shape turns +a about this.axis and +b about the screen's right axis; the camera turns the other way
+    const off = this.cam.position.clone().sub(this.target), q = new THREE.Quaternion();
+    q.setFromAxisAngle(this.axis, -a); off.applyQuaternion(q); this.cam.up.applyQuaternion(q);
+    const right = off.clone().negate().cross(this.cam.up).normalize();
+    q.setFromAxisAngle(right, -b); off.applyQuaternion(q); this.cam.up.applyQuaternion(q).normalize();
+    this.cam.position.copy(this.target).add(off); this.cam.lookAt(this.target);
+  }
+  zoom(f) {
+    const off = this.cam.position.clone().sub(this.target);
+    off.setLength(Math.min(this.maxDistance, Math.max(this.minDistance, off.length() * f)));
+    this.cam.position.copy(this.target).add(off);
+  }
+  stop() { this.vel = [0, 0]; }
+  update() {
+    if (this.ptrs.size || (Math.abs(this.vel[0]) + Math.abs(this.vel[1])) < 1e-4) return;
+    this.turn(this.vel[0], this.vel[1]); this.vel[0] *= 0.8; this.vel[1] *= 0.8;
+  }
+}
+const controls = new TurnControls(camera, renderer.domElement);const geom = new THREE.BufferGeometry();
 const surf = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0, side: THREE.DoubleSide,
   polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
 const wire = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.35 }));
 wire.visible = false; scene.add(surf); scene.add(wire);
 let home = null;
 function resize() {
-  const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix(); controls.handleResize();
+  const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
   if (home && !moved) resetCam();
 }
-let moved = false; controls.addEventListener("start", () => { moved = true; });
+let moved = false; controls.onstart = () => { moved = true; };
 new ResizeObserver(resize).observe(view);
 (function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
 
@@ -42,7 +88,7 @@ function setHome(ref, frame) {
   const [FX, FY, FZ] = frame.map(a => new THREE.Vector3(...a));
   const dir = FY.clone().multiplyScalar(-1).add(FZ.clone().multiplyScalar(0.45)).normalize();   // from behind and above: four veins and the appendage
   const bs = geom.boundingSphere;                    // the whole mesh in view
-  home = { c: bs.center.clone(), up: FZ, dir, r: bs.radius };
+  home = { c: bs.center.clone(), up: FZ, dir, r: bs.radius }; controls.axis.copy(FZ).normalize();
   resetCam();
 }
 function resetCam() {
@@ -51,9 +97,8 @@ function resetCam() {
   camera.up.copy(home.up); camera.position.copy(home.c).add(home.dir.clone().multiplyScalar(d)); controls.target.copy(home.c);
   camera.near = home.r * 0.05; camera.far = home.r * 40;
   controls.minDistance = home.r * 2.2; controls.maxDistance = d * 3;     // zoom stops outside the shape and before it gets tiny
-  camera.updateProjectionMatrix();
-  controls._target0.copy(controls.target); controls._position0.copy(camera.position); controls._up0.copy(camera.up);   // three r170 names
-  controls.reset();                                                      // also stops any spin still running
+  camera.lookAt(home.c); camera.updateProjectionMatrix();
+  controls.stop();                                                       // also stops any glide still running
 }
 $("b_rc").onclick = resetCam;
 $("b_edges").onclick = () => { st.edges = !st.edges; wire.visible = st.edges; $("b_edges").classList.toggle("on", st.edges); };

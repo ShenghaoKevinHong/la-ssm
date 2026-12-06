@@ -2,17 +2,118 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SSM_Builder on phone</title>
-<link rel="stylesheet" href="../style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SSM_Builder lite</title>
+<link rel="stylesheet" href="lite.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
 </head>
 <body>
-<main>
-  <p class="tag">Left-atrium shape model</p>
-  <h1>SSM_Builder on phone</h1>
-  <p>Generate synthetic left atria with wall thickness from a statistical shape model built on 42 patients, right in your browser.</p>
-  <div class="soon">Coming soon. This page will hold the interactive viewer.</div>
-  <p class="small"><a href="../">All pages</a> · <a href="../video/">EP and EM video</a></p>
-</main>
+<header>
+  <div class="brand">SSM_Builder <span class="lite">lite</span></div>
+  <div class="sub">Left-atrium shape model with wall thickness, 42 patients</div>
+</header>
+
+<div id="app">
+  <section id="viewwrap">
+    <div id="view"></div>
+    <div class="vtools">
+      <button id="b_rc" title="Reset the camera">RC</button>
+      <button id="b_edges" title="Show as surface with edges">Edges</button>
+    </div>
+    <div class="vcolor">
+      <select id="w_color" aria-label="Colour">
+        <option value="thickness">Wall thickness (mm)</option>
+        <option value="regions">Regions</option>
+        <option value="distance">Distance from the mean shape (mm)</option>
+        <option value="plain">Plain</option>
+      </select>
+    </div>
+    <div id="legend"></div>
+    <div id="busy" hidden><span class="spin"></span><span id="busytext">Building the shape</span></div>
+    <div id="loading"><div class="bar"><div id="loadbar"></div></div><div id="loadtext">Loading the model</div></div>
+  </section>
+
+  <section id="side">
+    <nav id="steps">
+      <button data-step="1"><i class="dot"></i>1 Training shapes</button>
+      <button data-step="2"><i class="dot"></i>2 Model</button>
+      <button data-step="3" class="on"><i class="dot"></i>3 Generate</button>
+    </nav>
+    <div id="status"></div>
+
+    <div class="panel" id="p1" hidden>
+      <h2>Training shapes <button class="info" data-help="train">i</button></h2>
+      <p class="help" id="h_train" hidden>The 42 patient atria the model was built from. Each one was registered to the same reference mesh of 60,437 nodes, so node
+        number <i>n</i> sits at the same anatomical place on every atrium. The wall thickness shown is the one measured on that patient's CT. Tap a case to view it.</p>
+      <div id="cases" class="chips"></div>
+    </div>
+
+    <div class="panel" id="p2" hidden>
+      <h2>Model <button class="info" data-help="model">i</button></h2>
+      <p class="help" id="h_model" hidden>Built beforehand, exactly as in SSM_Builder on the desktop. A rotation-and-stretch model describes every triangle of the mesh by
+        how it is turned and stretched compared with the mean shape; principal component analysis of these gives the modes. A new shape is put together from the turned and
+        stretched triangles by a least-squares (Poisson) solve, which your phone does itself.</p>
+      <table class="kv" id="modelinfo"></table>
+      <h3>Variance per mode</h3>
+      <canvas id="chart" height="150"></canvas>
+      <p class="note">Bars: share of the shape variance in each mode. Line: cumulative share. Dark bars: the 12 modes used here.</p>
+      <h3>Wall thickness model <button class="info" data-help="tmodel">i</button></h3>
+      <p class="help" id="h_tmodel" hidden>The thickness of every patient, measured as the length of Laplace field lines between the inner and outer wall, was carried onto the
+        same nodes. The model works on log thickness. The overall thickness level of an atrium is unrelated to its shape and is drawn on its own; the thickness patterns
+        follow the shape with a factor of 0.5 (the only option that predicted thickness better on patients the model had not seen).</p>
+      <table class="kv" id="thickinfo"></table>
+    </div>
+
+    <div class="panel" id="p3">
+      <h2>Generate <button class="info" data-help="gen">i</button></h2>
+      <p class="help" id="h_gen" hidden>Every shape is drawn and built on your phone with the same model and the same numbers as the desktop SSM_Builder.
+        The desktop version then checks each shape for folds and repairs it; this lite version shows the shape as drawn, without checks or repair,
+        so a small fold can now and then appear, mostly next to a vein ring.</p>
+      <div class="seg" id="w_sampler">
+        <button data-v="0" class="on">Random coefficients</button>
+        <button data-v="1">Set properties, the rest random</button>
+      </div>
+
+      <div id="box_random">
+        <div class="row">
+          <button id="b_mean" class="btn">Mean</button>
+          <button id="b_random" class="btn primary">Random</button>
+        </div>
+        <p class="note">Shape parameters in standard deviations, bound ±2 sd. <button class="info" data-help="sliders">i</button></p>
+        <p class="help" id="h_sliders" hidden>One slider per mode. The shape is rebuilt while you drag and again when you let go. Random draws all 12 coefficients from a standard normal
+          distribution and clips them at ±2 sd, the rule of the best method.</p>
+        <div id="sliders"></div>
+      </div>
+
+      <div id="box_props" hidden>
+        <p class="note">Tick the properties to set; the others stay random. <button class="info" data-help="props">i</button></p>
+        <p class="help" id="h_props" hidden>The coefficients are moved from a random draw by the smallest amount that gives the ticked values, inside ±2 sd. This is done in rounds:
+          measure the shape, correct the coefficients, rebuild; at most 14 rounds, until every value is within 0.5° or 0.1 mm. Up angle: above the level plane, towards the roof.
+          Forward angle: turn in the level plane, 0 = straight sideways, positive = towards the mitral valve. Beside each slider: range over the 42 patients.</p>
+        <div id="props"></div>
+        <button id="b_draw" class="btn primary wide">Draw a shape with these properties</button>
+        <div id="propresult" class="note"></div>
+      </div>
+
+      <h3>Wall thickness map <button class="info" data-help="tmap">i</button></h3>
+      <p class="help" id="h_tmap" hidden>Random draw: a thickness map drawn from the model for this shape (it changes with every Random). Expected: the map the model expects
+        for this shape, with nothing random.</p>
+      <div class="seg" id="w_tmap">
+        <button data-v="0" class="on">Random draw</button>
+        <button data-v="1">Expected for this shape</button>
+      </div>
+    </div>
+
+    <div class="panel info" id="pinfo">
+      <h3>Shape in view</h3>
+      <table class="kv" id="shapeinfo"></table>
+    </div>
+    <p class="foot"><a href="../">All pages</a> · <a href="../video/">EP and EM video</a></p>
+  </section>
+</div>
+<script type="module" src="app.js"></script>
 </body>
 </html>

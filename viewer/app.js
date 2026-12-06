@@ -1,6 +1,6 @@
 /* SSM_Builder lite: the page. The model and the shapes are computed in worker.js (lite_core.js). */
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TrackballControls } from "three/addons/controls/TrackballControls.js";
 
 const $ = (id) => document.getElementById(id);
 const st = { meta: null, N: 0, z: [], eps: [], expected: false, sampler: 0, color: "thickness", edges: false, step: 3, modes: 0,
@@ -16,7 +16,10 @@ view.appendChild(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 1, 5000);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); camera.add(sun); sun.position.set(0.4, 0.6, 1); scene.add(camera);
-const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true; controls.dampingFactor = 0.12;
+// free rotation (trackball): no fixed up axis, so the shape turns past the top and bottom; one finger turns, pinch zooms; no moving
+const controls = new TrackballControls(camera, renderer.domElement);
+controls.rotateSpeed = 2.5; controls.zoomSpeed = 1.2; controls.noPan = true;
+controls.staticMoving = false; controls.dynamicDampingFactor = 0.2; controls.keys = [];
 const geom = new THREE.BufferGeometry();
 const surf = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0, side: THREE.DoubleSide,
   polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
@@ -24,7 +27,7 @@ const wire = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ color: 0x000000,
 wire.visible = false; scene.add(surf); scene.add(wire);
 let home = null;
 function resize() {
-  const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix();
+  const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / Math.max(h, 1); camera.updateProjectionMatrix(); controls.handleResize();
   if (home && !moved) resetCam();
 }
 let moved = false; controls.addEventListener("start", () => { moved = true; });
@@ -47,7 +50,10 @@ function resetCam() {
   const v = THREE.MathUtils.degToRad(camera.fov) / 2, h = Math.atan(Math.tan(v) * camera.aspect), d = home.r / Math.sin(Math.min(v, h)) * 1.05;
   camera.up.copy(home.up); camera.position.copy(home.c).add(home.dir.clone().multiplyScalar(d)); controls.target.copy(home.c);
   camera.near = home.r * 0.05; camera.far = home.r * 40;
-  camera.updateProjectionMatrix(); controls.update();
+  controls.minDistance = home.r * 2.2; controls.maxDistance = d * 3;     // zoom stops outside the shape and before it gets tiny
+  camera.updateProjectionMatrix();
+  controls._target0.copy(controls.target); controls._position0.copy(camera.position); controls._up0.copy(camera.up);   // three r170 names
+  controls.reset();                                                      // also stops any spin still running
 }
 $("b_rc").onclick = resetCam;
 $("b_edges").onclick = () => { st.edges = !st.edges; wire.visible = st.edges; $("b_edges").classList.toggle("on", st.edges); };

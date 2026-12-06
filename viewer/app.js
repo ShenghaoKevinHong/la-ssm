@@ -15,13 +15,14 @@ view.appendChild(renderer.domElement);
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(30, 1, 1, 5000);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.6); camera.add(sun); sun.position.set(0.4, 0.6, 1); scene.add(camera);
-// Turning the shape. Swipe left to right: the shape turns by +theta about its own z axis (the frame's FZ, right-hand rule:
-// counter-clockwise seen from +z), whatever the view. Swipe down: the shape turns about the screen's horizontal axis, the front
-// moving down, with no stop at the top or bottom. One finger turns, two fingers pinch to zoom, the wheel zooms; no moving.
+// Turning the shape: one rule in every view, upside down included, taken in the screen's right-handed frame (x right, y up,
+// z towards the viewer). Swipe left to right: the shape turns by +theta about the screen's y axis (the front moves right with
+// the finger). Swipe down: it turns about the screen's x axis, the front moving down. No stop at the top or bottom.
+// One finger turns, two fingers pinch to zoom, the wheel zooms; no moving.
 // Speed: a swipe across the full width of the view turns 2.5 rad (143 deg); a short glide continues after the finger lifts.
 class TurnControls {
   constructor(cam, el) {
-    Object.assign(this, { cam, el, target: new THREE.Vector3(), axis: new THREE.Vector3(0, 0, 1), speed: 1.25,
+    Object.assign(this, { cam, el, target: new THREE.Vector3(), speed: 1.25,
                           minDistance: 0, maxDistance: Infinity, vel: [0, 0], last: 0, ptrs: new Map(), pinch: 0, onstart: null });
     el.style.touchAction = "none";
     el.addEventListener("pointerdown", (e) => {
@@ -48,9 +49,10 @@ class TurnControls {
                         { passive: false });
   }
   spread() { const p = [...this.ptrs.values()]; return p.length === 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0; }
-  turn(a, b) {               // the shape turns +a about this.axis and +b about the screen's right axis; the camera turns the other way
+  turn(a, b) {               // the shape turns +a about the screen's up axis and +b about its right axis; the camera turns the other way
     const off = this.cam.position.clone().sub(this.target), q = new THREE.Quaternion();
-    q.setFromAxisAngle(this.axis, -a); off.applyQuaternion(q); this.cam.up.applyQuaternion(q);
+    const up = this.cam.up.clone().projectOnPlane(off).normalize();          // screen y (camera up, square to the view)
+    q.setFromAxisAngle(up, -a); off.applyQuaternion(q); this.cam.up.copy(up);
     const right = off.clone().negate().cross(this.cam.up).normalize();
     q.setFromAxisAngle(right, -b); off.applyQuaternion(q); this.cam.up.applyQuaternion(q).normalize();
     this.cam.position.copy(this.target).add(off); this.cam.lookAt(this.target);
@@ -66,7 +68,8 @@ class TurnControls {
     this.turn(this.vel[0], this.vel[1]); this.vel[0] *= 0.8; this.vel[1] *= 0.8;
   }
 }
-const controls = new TurnControls(camera, renderer.domElement);const geom = new THREE.BufferGeometry();
+const controls = new TurnControls(camera, renderer.domElement);
+const geom = new THREE.BufferGeometry();
 const surf = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65, metalness: 0, side: THREE.DoubleSide,
   polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
 const wire = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.35 }));
@@ -88,7 +91,7 @@ function setHome(ref, frame) {
   const [FX, FY, FZ] = frame.map(a => new THREE.Vector3(...a));
   const dir = FY.clone().multiplyScalar(-1).add(FZ.clone().multiplyScalar(0.45)).normalize();   // from behind and above: four veins and the appendage
   const bs = geom.boundingSphere;                    // the whole mesh in view
-  home = { c: bs.center.clone(), up: FZ, dir, r: bs.radius }; controls.axis.copy(FZ).normalize();
+  home = { c: bs.center.clone(), up: FZ, dir, r: bs.radius };
   resetCam();
 }
 function resetCam() {

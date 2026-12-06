@@ -51,7 +51,14 @@ self.onmessage = async (ev) => {
   const m = ev.data;
   try {
     if (m.cmd === "init") await init();
-    else if (m.cmd === "sample") {
+    else if (m.cmd === "model") {                   // switch the shape model, loading the linear modes the first time
+      if (m.key === "linear" && !M.lin) {
+        LiteCore.addLinear(M, v(Int16Array, await bin(meta.models.linear.file), 0, 3 * meta.K * meta.N));
+      }
+      LiteCore.setModel(M, m.key);
+      const s = LiteCore.sample(M, m.z), t = LiteCore.thickness(M, m.z, m.eps, m.expected);
+      post(shapeMsg("shape", m.id, s.P, t, { its: s.its, ms: s.ms, kind: m.kind, z: m.z, model: m.key }), [s.P.buffer, t.buffer]);
+    } else if (m.cmd === "sample") {
       const s = LiteCore.sample(M, m.z), t = LiteCore.thickness(M, m.z, m.eps, m.expected);
       post(shapeMsg("shape", m.id, s.P, t, { its: s.its, ms: s.ms, kind: m.kind, z: m.z }), [s.P.buffer, t.buffer]);
     } else if (m.cmd === "props") {

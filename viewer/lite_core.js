@@ -5,6 +5,7 @@
  *                 F = Rm exp(rotvec) * expm(stretch)
  *   nodes         L x = b(F)   (cotangent Laplacian of the mean shape), solved by conjugate gradients with a
  *                 two-level preconditioner (Jacobi + one value per surface patch); shifted to the mean shape's centre.
+ * Linear PCA model (ssm_core.LinearModel, optional): nodes = mean + sum_q z_q mode_q, no solve.
  * Wall thickness: joint model of ssm_joint ("Recommended" coupling): b_t = C^T z (+ Hc eps), log thickness modes.
  * Properties: ssm_props.Properties.measure and Control.solve, the same steps and limits.
  */
@@ -52,10 +53,30 @@
     setupProps(M);
     M.lastX = Float64Array.from(P);                 // first solve starts from the mean shape
     for (let i = 0; i < 3 * N; i++) M.lastX[i] -= M.refMean[i % 3];
+    setModel(M, "rs_log");
     return M;
   }
 
   function addMode(M, q, data) { M.modes[q] = data; }
+
+  /* Linear PCA model (ssm_core.LinearModel): node displacement per +1 sd, int16 (K, N, 3) with one scale per mode. */
+  function addLinear(M, data) { M.lin = data; }
+
+  /* Which model builds the shapes: "rs_log" (default) or "linear". Property slopes and thickness coupling follow the model. */
+  function setModel(M, key) {
+    const ms = M.meta.models;
+    if (key === "linear" && !M.lin) throw new Error("the linear model is not loaded yet");
+    M.kind = key; M.cur = ms ? ms[key] : { J: M.meta.props.J, C: M.meta.thickness.C, Hc: M.meta.thickness.Hc };
+  }
+
+  function sampleLinear(M, z) {
+    const t0 = now(), N = M.N, P = Float32Array.from(M.ref), sc = M.cur.mode_scale, L = M.lin, n3 = 3 * N;
+    for (let q = 0; q < M.K; q++) {
+      const s = (z[q] || 0) * sc[q], o = q * n3; if (!s) continue;
+      for (let i = 0; i < n3; i++) P[i] += s * L[o + i];
+    }
+    return { P, its: 0, ms: now() - t0 };
+  }
 
   function buildL(M) {
     const N = M.N, E = M.ea.length, cnt = new Int32Array(N + 1);
@@ -236,6 +257,7 @@
 
   /* The nodes of the shape with coefficients z (sd per mode). Warm start from the last shape. */
   function sample(M, z, tol) {
+    if (M.kind === "linear") return sampleLinear(M, z);
     const t0 = now();
     const F = gradients(M, z), b = rhs(M, F), N = M.N;
     const x = M.lastX ? Float64Array.from(M.lastX) : new Float64Array(3 * N);
@@ -252,7 +274,7 @@
 
   /* Wall thickness for shape coefficients z: the model's expected map, or the random draw with eps (ssm_thick.expected / random). */
   function thickness(M, z, eps, expected) {
-    const th = M.meta.thickness, kt = M.kt, K = M.K, bt = new Float64Array(kt), bound = M.meta.bound;
+    const th = M.cur, kt = M.kt, K = M.K, bt = new Float64Array(kt), bound = M.meta.bound;
     for (let j = 0; j < kt; j++) { let s = 0; for (let q = 0; q < K; q++) s += th.C[q][j] * (z[q] || 0); bt[j] = s; }
     if (!expected) {
       for (let j = 0; j < kt; j++) { let s = 0; for (let l = 0; l < kt; l++) s += th.Hc[j][l] * eps[l]; bt[j] = Math.min(bound, Math.max(-bound, bt[j] + s)); }
@@ -356,7 +378,7 @@
   function solveProps(M, targets, zRandom, onRound) {
     const pr = M.meta.props, k = M.K, bound = M.meta.bound, maxRounds = pr.max_rounds, maxStep = 1.5, weight = 100;
     const idx = Object.keys(targets).map(Number).sort((a, b) => a - b), t = idx.map(i => targets[i]), tol = idx.map(i => pr.tol[i]);
-    const zr = zRandom.slice(0, k); let z = zr.slice(); const J = idx.map(i => pr.J[i].slice());
+    const zr = zRandom.slice(0, k); let z = zr.slice(); const J = idx.map(i => M.cur.J[i].slice());
     let best = null, fPrev = null, dz = null, stall = 0, rnd = 0;
     for (rnd = 0; rnd <= maxRounds; rnd++) {
       const s = sample(M, z); const f = measure(M, s.P);
@@ -384,5 +406,5 @@
     return { z: best.z, P: best.P, f: best.f, got, wanted: t, index: idx, miss: pdiff(M, got, t, idx), met: best.err <= 1, rounds: best.rnd };
   }
 
-  G.LiteCore = { make, addMode, sample, thickness, measure, solveProps, gradients };
+  G.LiteCore = { make, addMode, addLinear, setModel, sample, thickness, measure, solveProps, gradients };
 })(typeof self !== "undefined" ? self : globalThis);

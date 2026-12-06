@@ -53,9 +53,10 @@
 
     <div class="panel" id="p2" hidden>
       <h2>Model <button class="info" data-help="model">i</button></h2>
-      <p class="help" id="h_model" hidden>Built beforehand, exactly as in SSM_Builder on the desktop. A rotation-and-stretch model describes every triangle of the mesh by
-        how it is turned and stretched compared with the mean shape; principal component analysis of these gives the modes. A new shape is put together from the turned and
-        stretched triangles by a least-squares (Poisson) solve, which your phone does itself.</p>
+      <p class="help" id="h_model" hidden>Built beforehand, exactly as in SSM_Builder on the desktop; the shape model is chosen at the top of Generate.
+        Log stretch: a rotation-and-stretch model describes every triangle of the mesh by how it is turned and stretched compared with the mean shape; principal component
+        analysis of these gives the modes, and a new shape is put together from the turned and stretched triangles by a least-squares (Poisson) solve, which your phone
+        does itself. Linear (Scalismo): principal component analysis of the node coordinates; a new shape is the mean shape plus the modes.</p>
       <table class="kv" id="modelinfo"></table>
       <h3>Variance per mode</h3>
       <canvas id="chart" height="150"></canvas>
@@ -72,6 +73,15 @@
       <p class="help" id="h_gen" hidden>Every shape is drawn and built on your phone with the same model and the same numbers as the desktop SSM_Builder.
         The desktop version then checks each shape for folds and repairs it; this lite version shows the shape as drawn, without checks or repair,
         so a small fold can now and then appear, mostly next to a vein ring.</p>
+      <p class="note">Shape model <button class="info" data-help="smodel">i</button></p>
+      <p class="help" id="h_smodel" hidden>Both models are built beforehand from the same 42 atria, with 12 modes each. Log stretch (rotation-and-stretch): every triangle
+        is turned and stretched, and your phone rebuilds the nodes with a solve; turns stay turns, so large changes keep their shape. Linear (Scalismo): every node
+        moves along straight lines, mean shape plus modes, with no solve; quick, but turned parts such as the appendage can shrink or shear when it bends.
+        The sliders, properties and wall thickness follow the model chosen.</p>
+      <div class="seg" id="w_model">
+        <button data-v="0" class="on">Log stretch</button>
+        <button data-v="1">Linear (Scalismo)</button>
+      </div>
       <div class="seg" id="w_sampler">
         <button data-v="0" class="on">Random coefficients</button>
         <button data-v="1">Set properties, the rest random</button>

@@ -54,6 +54,7 @@ button.info { font: italic 600 11px Georgia, serif; width: 18px; height: 18px; b
 .seg { display: flex; border: 1px solid var(--blue); border-radius: 8px; overflow: hidden; margin: 6px 0; }
 .seg button { flex: 1; font: inherit; font-size: 13px; padding: 7px 6px; border: 0; background: #fff; color: var(--blue); }
 .seg button.on { background: var(--blue); color: #fff; }
+.seg button:disabled { opacity: 0.5; }
 
 .sl { display: grid; grid-template-columns: 58px 1fr 44px; align-items: center; gap: 8px; margin: 2px 0; font-size: 13px; }
 .sl input[type=range] { width: 100%; }

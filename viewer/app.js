@@ -3,7 +3,9 @@ import * as THREE from "three";
 
 const $ = (id) => document.getElementById(id);
 const st = { meta: null, N: 0, z: [], eps: [], expected: false, sampler: 0, color: "thickness", edges: false, step: 3, modes: 0,
-             busy: false, pending: null, reqId: 0, shown: null, P: null, t: null, f: null, ready: false, caseOn: null, propsOn: {} };
+             busy: false, pending: null, reqId: 0, shown: null, P: null, t: null, f: null, ready: false, caseOn: null, propsOn: {}, model: "rs_log" };
+const MODEL_KEYS = ["rs_log", "linear"];
+const cur = () => (st.meta.models ? st.meta.models[st.model] : { label: "Rotation-and-stretch (log stretch)", var_share: st.meta.model.var_share });
 const YLORRD = ["#ffffcc", "#ffeda0", "#fed976", "#feb24c", "#fd8d3c", "#fc4e2a", "#e31a1c", "#bd0026", "#800026"].map(h => new THREE.Color(h));
 const PLAIN = new THREE.Color("#e3d3c6"), DIST_MAX = 15;
 
@@ -178,7 +180,7 @@ function onProgress(m) {
 
 function onShape(m) {
   if (m.id && m.id !== st.reqId) { return next(); }      // an older request: drop it
-  st.P = m.P; st.t = m.t; st.f = m.f; st.shown = m;
+  st.P = m.P; st.t = m.t; st.f = m.f; st.shown = m; if (m.model === "linear") st.linLoaded = true;
   geom.getAttribute("position").array.set(m.P); geom.getAttribute("position").needsUpdate = true; geom.computeVertexNormals();
   paint(); info(m);
   if (m.kind === "props") {
@@ -190,7 +192,8 @@ function onShape(m) {
   if (m.kind !== "case") { st.caseOn = null; document.querySelectorAll("#cases button").forEach(b => b.classList.remove("on")); }
   const what = m.kind === "case" ? `Training shape ${m.cid} (registered patient atrium, measured thickness).` :
     m.kind === "mean" ? `Shape with all coefficients 0, built on this device in ${(m.ms / 1000).toFixed(2)} s.` :
-    `Built on this device in ${(m.ms / 1000).toFixed(2)} s${m.its ? " (" + m.its + " solver iterations)" : ""}. As drawn: not checked, not repaired.`;
+    m.kind === "model" ? `Shape model: ${cur().label}. Same coefficients, built on this device in ${(m.ms / 1000).toFixed(2)} s.` :
+    `${st.model === "linear" ? "Linear model. " : ""}Built on this device in ${(m.ms / 1000).toFixed(2)} s${m.its ? " (" + m.its + " solver iterations)" : ""}. As drawn: not checked, not repaired.`;
   status(what);
   if (m.kind !== "case") st.generated = true;
   dots(); next();
@@ -203,7 +206,8 @@ function send(msg) {
   if (!st.ready) return;
   if (st.busy) { st.pending = msg; return; }
   st.busy = true; st.reqId += 1; msg.id = st.reqId;
-  busy(true, msg.cmd === "props" ? "Setting properties" : msg.cmd === "case" ? "Loading the case" : "Building the shape");
+  busy(true, msg.cmd === "props" ? "Setting properties" : msg.cmd === "case" ? "Loading the case" :
+    msg.cmd === "model" ? (msg.key === "linear" && !st.linLoaded ? "Loading the linear model (4 MB)" : "Switching the shape model") : "Building the shape");
   worker.postMessage(msg);
 }
 function requestShape(kind) { send({ cmd: "sample", z: st.z.slice(), eps: st.eps.slice(), expected: st.expected, kind: kind || "sliders" }); }
@@ -227,6 +231,12 @@ function seg(id, fn) {
   const el = $(id);
   el.querySelectorAll("button").forEach(b => b.onclick = () => { el.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); fn(+b.dataset.v); });
 }
+seg("w_model", (v) => {
+  const key = MODEL_KEYS[v]; if (key === st.model) return;
+  st.model = key; buildModel(); labelSliders(); if (st.step === 2) drawChart();
+  if (st.shown && st.shown.kind === "case") st.shown = null;
+  send({ cmd: "model", key, z: st.z.slice(), eps: st.eps.slice(), expected: st.expected, kind: "model" });
+});
 seg("w_sampler", (v) => { st.sampler = v; $("box_random").hidden = v !== 0; $("box_props").hidden = v !== 1; });
 seg("w_tmap", (v) => { st.expected = v === 1; if (st.shown && st.shown.kind !== "case") requestShape("map"); });
 
@@ -246,6 +256,10 @@ function buildSliders() {
     box.appendChild(row);
   }
 }
+function labelSliders() {
+  const sh = cur().var_share;
+  for (let q = 0; q < st.meta.K; q++) { const r = $("sl" + q); if (r) r.querySelector("input").setAttribute("aria-label", `Mode ${q + 1}, ${(100 * sh[q]).toFixed(1)} % of the variance`); }
+}
 function syncSliders() {
   st.z.forEach((v, q) => { const r = $("sl" + q); if (!r) return; r.querySelector("input").value = v; r.querySelector(".val").textContent = v.toFixed(2); });
 }
@@ -254,6 +268,7 @@ function enable() {
     const r = $("sl" + q), on = q < st.modes; r.classList.toggle("off", !on); r.querySelector("input").disabled = !on;
   }
   const all = st.modes >= st.meta.K;
+  document.querySelectorAll("#w_model button").forEach(b => { b.disabled = !all || !st.meta.models; });
   $("b_random").disabled = !all; $("b_draw").disabled = !all;
   $("b_random").textContent = all ? "Random" : `Random (loading ${st.modes}/${st.meta.K})`;
 }
@@ -297,11 +312,11 @@ function buildCases() {
 
 // ---------------------------------------------------------------- step 2: model
 function buildModel() {
-  const m = st.meta, sh = m.model.var_share, cum = sh.slice(0, m.K).reduce((a, v) => a + v, 0), th = m.thickness;
+  const m = st.meta, sh = cur().var_share, cum = sh.slice(0, m.K).reduce((a, v) => a + v, 0), th = m.thickness;
   const fmt = (n) => n.toLocaleString("en-US");
   $("modelinfo").innerHTML = [
     ["Training shapes", `${m.cases.length} registered patient atria`], ["Mesh", `${fmt(m.N)} nodes, ${fmt(m.T)} triangles`],
-    ["Alignment", "none (shapes are already aligned)"], ["Model", "Rotation-and-stretch, log stretch"],
+    ["Alignment", "none (shapes are already aligned)"], ["Model", st.model === "linear" ? "Linear PCA of node coordinates (Scalismo)" : "Rotation-and-stretch, log stretch"],
     ["Modes used", `${m.K} of ${sh.length} (${(100 * cum).toFixed(0)} % of the variance)`], ["Bound of deviation", `±${m.bound} sd, clipped`],
   ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("");
   $("thickinfo").innerHTML = [
@@ -313,7 +328,7 @@ function drawChart() {
   const cv = $("chart"), m = st.meta; if (!m) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth, H = 150; cv.width = W * dpr; cv.height = H * dpr;
   const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
-  const sh = m.model.var_share.slice(0, 20), L = 30, B = 22, w = (W - L - 8) / sh.length, top = 8, ph = H - B - top, mx = Math.max(...sh);
+  const sh = cur().var_share.slice(0, 20), L = 30, B = 22, w = (W - L - 8) / sh.length, top = 8, ph = H - B - top, mx = Math.max(...sh);
   g.font = "11px sans-serif"; g.fillStyle = "#52606d"; g.strokeStyle = "#d9e2ec";
   for (const v of [0, 0.5, 1]) { const y = top + ph * (1 - v); g.beginPath(); g.moveTo(L, y); g.lineTo(W - 8, y); g.stroke(); g.fillText((100 * v).toFixed(0) + "%", 0, y + 4); }
   sh.forEach((v, i) => { g.fillStyle = i < m.K ? "#1d4f91" : "#a9bcd6"; const h = ph * v / 1; g.fillRect(L + i * w + 1, top + ph - h, w - 2, h); });

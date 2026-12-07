@@ -278,13 +278,25 @@ $("b_random").onclick = () => {
 };
 
 // ---------------------------------------------------------------- step 3: set properties
+// picture and words for the (i) of each property (pictures: SSM_Builder/lite/property_figures/make_property_figures.py web)
+const VEIN_DIR = "Vein direction (red): from the centre of the ostium ring (yellow, where the vein meets the body) to the centre of its open end.";
+function propHelp(name) {
+  if (name === "laa_length_mm") return ["laa_length", "The way along the appendage wall from the ostium ring (yellow, where the appendage meets the body) to the tip, the appendage point farthest from the ostium. Measured on the surface, so a curled appendage counts its full length."];
+  if (name === "laa_ostium_mm") return ["laa_ostium", "Twice the mean distance of the ostium ring nodes (yellow) from their centre. Top: the appendage and its ring. Bottom: appendage removed, looking into the atrium through the ostium."];
+  const m = name.match(/^(\w+?)_(up|fwd)_deg$/); if (!m) return null;
+  if (m[2] === "up") return [m[1] + "_up", "Side view. Up angle: how far the vein points above the level plane; + towards the roof, − towards the floor. " + VEIN_DIR];
+  return [m[1] + "_forward", "View from above, onto the level plane. Forward angle: the turn of the vein from pointing straight out to its own side (dashed); + towards the mitral valve, − towards the back. " + VEIN_DIR];
+}
 function buildProps() {
   const pm = st.meta.props, box = $("props"); box.innerHTML = "";
   for (const i of pm.settable) {
     const lo = pm.cases_min[i], hi = pm.cases_max[i], pad = 0.25 * (hi - lo), mm = pm.units[i] === "mm";
     const step = mm ? 0.5 : 1, a = Math.floor((lo - pad) / step) * step, b = Math.ceil((hi + pad) / step) * step, c = Math.round(pm.centre[i] / step) * step;
     const row = document.createElement("div"); row.className = "pr off";
-    row.innerHTML = `<label><input type="checkbox"> ${pm.labels[i]}</label>
+    const ph = propHelp(pm.names[i]);
+    row.innerHTML = `<div class="prh"><label><input type="checkbox"> ${pm.labels[i]}</label>${ph ? `<button class="info" data-help="prop${i}" aria-label="What is ${pm.labels[i]}?">i</button>` : ""}</div>
+      ${ph ? `<div class="help prfig" id="h_prop${i}" hidden><img src="img/props/${ph[0]}.jpg" alt="${pm.labels[i]} on the mean shape" loading="lazy">${ph[1]}
+        Mean shape ${pm.centre[i].toFixed(1)} ${pm.units[i]}.</div>` : ""}
       <div class="sl"><input type="range" min="${a}" max="${b}" step="${step}" value="${c}" disabled><span class="val">${c.toFixed(1)} ${pm.units[i]}</span></div>
       <div class="rng">patients ${lo.toFixed(0)} to ${hi.toFixed(0)} ${pm.units[i]}, mean shape ${pm.centre[i].toFixed(0)}</div>`;
     const cb = row.querySelector("input[type=checkbox]"), r = row.querySelector("input[type=range]");

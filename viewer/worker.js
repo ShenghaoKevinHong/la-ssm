@@ -1,5 +1,5 @@
 /* SSM_Builder lite: loads the model data and builds shapes, off the page's main thread. */
-importScripts("lite_core.js");
+importScripts("lite_core.js?v=20261207");
 const DATA = "data/";
 let M = null, meta = null;
 

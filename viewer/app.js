@@ -139,7 +139,7 @@ function legend() {
 $("w_color").onchange = (e) => { st.color = e.target.value; paint(); };
 
 // ---------------------------------------------------------------- worker
-const worker = new Worker("worker.js");
+const worker = new Worker("worker.js?v=20261207");
 worker.onmessage = (ev) => {
   const m = ev.data;
   if (m.type === "meta") onMeta(m.meta);

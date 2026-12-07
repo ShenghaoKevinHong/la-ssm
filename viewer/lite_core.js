@@ -406,5 +406,121 @@
     return { z: best.z, P: best.P, f: best.f, got, wanted: t, index: idx, miss: pdiff(M, got, t, idx), met: best.err <= 1, rounds: best.rnd };
   }
 
-  G.LiteCore = { make, addMode, addLinear, setModel, sample, thickness, measure, solveProps, gradients };
+  // ------------------------------------------------------------------ size and shape checks (ssm_core.Checker features, ssm_core.Quality)
+  // Not here: the fold check and the cutting-triangle test of the desktop. Limits from meta.check (build_lite_check.py).
+  function setupCheck(M) {
+    const c = M.meta.check, T = M.T, N = M.N, tr = M.tris, rg = M.region;
+    const cell = new Uint8Array(T);                 // ssm_core.cell_labels: the region when all three nodes share it, else body
+    for (let t = 0; t < T; t++) { const a = rg[tr[3 * t]]; cell[t] = (a === rg[tr[3 * t + 1]] && a === rg[tr[3 * t + 2]]) ? a : 0; }
+    const map = new Map(), p1 = [], p2 = [];        // pairs of triangles sharing an edge
+    for (let t = 0; t < T; t++) for (let s = 0; s < 3; s++) {
+      const i = tr[3 * t + s], j = tr[3 * t + (s + 1) % 3], key = Math.min(i, j) * N + Math.max(i, j), o = map.get(key);
+      if (o === undefined) map.set(key, t); else { p1.push(o); p2.push(t); }
+    }
+    const area0 = triAreas(M.ref, tr, T), bandNodes = {};
+    for (const r of c.bands) { const a = []; for (let i = 0; i < N; i++) if (rg[i] === r) a.push(i); bandNodes[r] = a; }
+    M.chk = { c, cell, t1: Int32Array.from(p1), t2: Int32Array.from(p2), area0, bandNodes };
+  }
+  function triAreas(P, tr, T) {
+    const a = new Float64Array(T);
+    for (let t = 0; t < T; t++) {
+      const i = 3 * tr[3 * t], j = 3 * tr[3 * t + 1], k = 3 * tr[3 * t + 2];
+      const ux = P[j] - P[i], uy = P[j + 1] - P[i + 1], uz = P[j + 2] - P[i + 2], vx = P[k] - P[i], vy = P[k + 1] - P[i + 1], vz = P[k + 2] - P[i + 2];
+      a[t] = 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    }
+    return a;
+  }
+  function eig3(A) {                                  // eigenvalues of a symmetric 3x3 (Jacobi), ascending
+    const a = A.slice();
+    for (let sweep = 0; sweep < 50; sweep++) {
+      const off = a[1] * a[1] + a[2] * a[2] + a[5] * a[5]; if (off < 1e-30) break;
+      for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+        const pq = 3 * p + q; if (Math.abs(a[pq]) < 1e-300) continue;
+        const th = (a[4 * q] - a[4 * p]) / (2 * a[pq]), t = Math.sign(th || 1) / (Math.abs(th) + Math.sqrt(th * th + 1)), cs = 1 / Math.sqrt(t * t + 1), sn = t * cs;
+        for (let k = 0; k < 3; k++) {                 // A <- J^T A J
+          const akp = a[3 * k + p], akq = a[3 * k + q]; a[3 * k + p] = cs * akp - sn * akq; a[3 * k + q] = sn * akp + cs * akq;
+        }
+        for (let k = 0; k < 3; k++) {
+          const apk = a[3 * p + k], aqk = a[3 * q + k]; a[3 * p + k] = cs * apk - sn * aqk; a[3 * q + k] = sn * apk + cs * aqk;
+        }
+      }
+    }
+    return [a[0], a[4], a[8]].sort((x, y) => x - y);
+  }
+  function aspect(P, idx) {                           // Quality.aspect: sqrt(second / largest eigenvalue of the covariance)
+    let mx = 0, my = 0, mz = 0; const n = idx.length;
+    for (const i of idx) { mx += P[3 * i]; my += P[3 * i + 1]; mz += P[3 * i + 2]; }
+    mx /= n; my /= n; mz /= n;
+    let xx = 0, xy = 0, xz = 0, yy = 0, yz = 0, zz = 0;
+    for (const i of idx) {
+      const x = P[3 * i] - mx, y = P[3 * i + 1] - my, z = P[3 * i + 2] - mz;
+      xx += x * x; xy += x * y; xz += x * z; yy += y * y; yz += y * z; zz += z * z;
+    }
+    const w = eig3([xx, xy, xz, xy, yy, yz, xz, yz, zz]);
+    return Math.sqrt(Math.max(w[1], 0) / w[2]);
+  }
+  function nearest(P, Q, S) {                         // distance from every node of Q to the nearest node of S
+    const d = new Float64Array(Q.length);
+    for (let a = 0; a < Q.length; a++) {
+      const i = 3 * Q[a], x = P[i], y = P[i + 1], z = P[i + 2]; let best = Infinity;
+      for (let b = 0; b < S.length; b++) {
+        const j = 3 * S[b], dx = P[j] - x, dy = P[j + 1] - y, dz = P[j + 2] - z, e = dx * dx + dy * dy + dz * dz; if (e < best) best = e;
+      }
+      d[a] = Math.sqrt(best);
+    }
+    return d;
+  }
+  function check(M, P) {
+    if (!M.meta.check) return null;
+    if (!M.chk) setupCheck(M);
+    const t0 = now(), K = M.chk, c = K.c, tr = M.tris, T = M.T;
+    // size features (Checker.features): area per region, then the length of every ring and rim
+    const ar = triAreas(P, tr, T), f = [0, 0, 0, 0, 0, 0];
+    for (let t = 0; t < T; t++) f[K.cell[t]] += ar[t];
+    for (const e of c.feat_edges) {
+      let s = 0; for (let k = 0; k < e.length; k += 2) { const i = 3 * e[k], j = 3 * e[k + 1]; s += Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1], P[i + 2] - P[j + 2]); }
+      f.push(s);
+    }
+    const sizeOut = [];
+    f.forEach((x, i) => { if (x < c.lo[i] || x > c.hi[i]) sizeOut.push(i); });
+    // shape quality (Quality.metrics)
+    const nrm = new Float64Array(3 * T);
+    for (let t = 0; t < T; t++) {
+      const i = 3 * tr[3 * t], j = 3 * tr[3 * t + 1], k = 3 * tr[3 * t + 2];
+      const ux = P[j] - P[i], uy = P[j + 1] - P[i + 1], uz = P[j + 2] - P[i + 2], vx = P[k] - P[i], vy = P[k + 1] - P[i + 1], vz = P[k + 2] - P[i + 2];
+      const s = 2 * ar[t] + 1e-12;
+      nrm[3 * t] = (uy * vz - uz * vy) / s; nrm[3 * t + 1] = (uz * vx - ux * vz) / s; nrm[3 * t + 2] = (ux * vy - uy * vx) / s;
+    }
+    let sharp = 0;
+    for (let p = 0; p < K.t1.length; p++) {
+      const a = 3 * K.t1[p], b = 3 * K.t2[p];
+      if (nrm[a] * nrm[b] + nrm[a + 1] * nrm[b + 1] + nrm[a + 2] * nrm[b + 2] < 0.5) sharp++;
+    }
+    let sliver = 0, shrunk = 0; const sin10 = Math.sin(10 * Math.PI / 180);
+    for (let t = 0; t < T; t++) {
+      const i = 3 * tr[3 * t], j = 3 * tr[3 * t + 1], k = 3 * tr[3 * t + 2];
+      const la = Math.hypot(P[j] - P[k], P[j + 1] - P[k + 1], P[j + 2] - P[k + 2]), lb = Math.hypot(P[k] - P[i], P[k + 1] - P[i + 1], P[k + 2] - P[i + 2]),
+        lc = Math.hypot(P[i] - P[j], P[i + 1] - P[j + 1], P[i + 2] - P[j + 2]);
+      const lmax = Math.max(la, lb, lc), lmid = la + lb + lc - lmax - Math.min(la, lb, lc), prod = lmax * lmid;   // the two longest edges
+      if (2 * ar[t] / (prod + 1e-12) < sin10) sliver++;
+      if (ar[t] < 0.1 * K.area0[t]) shrunk++;
+    }
+    const m = [100 * sharp / K.t1.length, 100 * sliver / T, 100 * shrunk / T];
+    for (const [, idx] of c.loops) m.push(aspect(P, idx));
+    for (const r of c.bands) {
+      const name = c.region_names[r], Q = K.bandNodes[r], d0 = nearest(P, Q, c.rings["ring_" + name]), d1 = nearest(P, Q, c.rims["rim_" + name]);
+      let worst = 1.0;
+      for (const [lo, hi] of [[0.2, 0.4], [0.4, 0.6], [0.6, 0.8]]) {
+        const S = []; for (let a = 0; a < Q.length; a++) { const u = d0[a] / (d0[a] + d1[a] + 1e-9); if (u >= lo && u <= hi) S.push(Q[a]); }
+        if (S.length > 20) worst = Math.min(worst, aspect(P, S));
+      }
+      m.push(worst);
+    }
+    const shapeOut = [];
+    m.forEach((x, i) => { if (i < 3 ? x > c.q_hi[i] : x < c.q_lo[i - 3]) shapeOut.push(i); });
+    return { pass: !sizeOut.length && !shapeOut.length, features: f, metrics: m,
+             sizeOut: sizeOut.map(i => c.feat_names[i]), shapeOut: shapeOut.map(i => c.q_names[i]), ms: now() - t0 };
+  }
+
+  G.LiteCore = { make, addMode, addLinear, setModel, sample, thickness, measure, solveProps, gradients, check };
 })(typeof self !== "undefined" ? self : globalThis);

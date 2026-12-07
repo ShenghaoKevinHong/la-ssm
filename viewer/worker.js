@@ -1,5 +1,5 @@
 /* SSM_Builder lite: loads the model data and builds shapes, off the page's main thread. */
-importScripts("lite_core.js?v=20261207");
+importScripts("lite_core.js?v=20261207b");
 const DATA = "data/";
 let M = null, meta = null;
 
@@ -16,8 +16,8 @@ const v = (T, buf, off, n) => new T(buf.slice(off, off + n * T.BYTES_PER_ELEMENT
 const post = (msg, transfer) => self.postMessage(msg, transfer || []);
 
 function shapeMsg(type, id, P, t, extra) {
-  const f = LiteCore.measure(M, P);
-  return Object.assign({ type, id, P, t, f }, extra || {});
+  const f = LiteCore.measure(M, P), chk = LiteCore.check(M, P);     // size and shape check (no fold check on the phone)
+  return Object.assign({ type, id, P, t, f, chk }, extra || {});
 }
 
 async function init() {

@@ -139,7 +139,7 @@ function legend() {
 $("w_color").onchange = (e) => { st.color = e.target.value; paint(); };
 
 // ---------------------------------------------------------------- worker
-const worker = new Worker("worker.js?v=20261207");
+const worker = new Worker("worker.js?v=20261207b");
 worker.onmessage = (ev) => {
   const m = ev.data;
   if (m.type === "meta") onMeta(m.meta);
@@ -193,8 +193,8 @@ function onShape(m) {
   const what = m.kind === "case" ? `Training shape ${m.cid} (registered patient atrium, measured thickness).` :
     m.kind === "mean" ? `Shape with all coefficients 0, built on this device in ${(m.ms / 1000).toFixed(2)} s.` :
     m.kind === "model" ? `Shape model: ${cur().label}. Same coefficients, built on this device in ${(m.ms / 1000).toFixed(2)} s.` :
-    `${st.model === "linear" ? "Linear model. " : ""}Built on this device in ${(m.ms / 1000).toFixed(2)} s${m.its ? " (" + m.its + " solver iterations)" : ""}. As drawn: not checked, not repaired.`;
-  status(what);
+    `${st.model === "linear" ? "Linear model. " : ""}Built on this device in ${(m.ms / 1000).toFixed(2)} s${m.its ? " (" + m.its + " solver iterations)" : ""}. As drawn: not repaired.`;
+  status(what); showCheck(m.chk);
   if (m.kind !== "case") st.generated = true;
   dots(); next();
 }
@@ -349,6 +349,33 @@ function drawChart() {
   g.fillStyle = "#52606d"; [1, 5, 10, 15, 20].forEach(k => g.fillText(String(k), L + (k - 1) * w + w / 2 - 3, H - 6));
 }
 
+// ---------------------------------------------------------------- size and shape check
+function checkName(n) {                             // feature and metric names of ssm_core in words
+  const reg = (r) => r === "LAA" ? "appendage" : r === "Body" ? "body" : r;
+  let x;
+  if ((x = n.match(/^area_(\w+)$/))) return reg(x[1]) + " area";
+  if ((x = n.match(/^ring_(\w+)$/))) return reg(x[1]) + " ostium ring length";
+  if (n === "rim_mitral") return "mitral rim length";
+  if ((x = n.match(/^rim_(\w+)$/))) return reg(x[1]) + " open end length";
+  if ((x = n.match(/^aspect_band_(\w+)$/))) return reg(x[1]) + " tube roundness";
+  if ((x = n.match(/^aspect_ring_(\w+)$/))) return reg(x[1]) + " ostium ring roundness";
+  if ((x = n.match(/^aspect_rim_(\w+)$/))) return reg(x[1]) + " open end roundness";
+  return { sharp_pct: "sharp bends", sliver_pct: "sliver triangles", shrunk_pct: "shrunk triangles" }[n] || n;
+}
+function checkWhy(c) {
+  const a = [];
+  if (c.sizeOut.length) a.push("size out of the patient range (" + c.sizeOut.map(checkName).join(", ") + ")");
+  if (c.shapeOut.length) a.push("shape flags (" + c.shapeOut.map(checkName).join(", ") + ")");
+  return a.join("; ");
+}
+function showCheck(c) {
+  const el = $("check"); if (!c) { el.hidden = true; return; }
+  el.hidden = false; el.className = c.pass ? "ok" : "bad";
+  el.textContent = c.pass ? "✓ Size and shape: pass" : "✗ Size and shape: fail";
+  el.title = c.pass ? "All 16 size measures in the patient range and no shape flags (folds are not checked here)" : checkWhy(c);
+}
+$("check").onclick = () => { const c = st.shown && st.shown.chk; if (c) status("Size and shape check: " + (c.pass ? "pass: all 16 size measures in the patient range, no shape flags. Folds are not checked on the phone." : "fail: " + checkWhy(c) + ".")); };
+
 // ---------------------------------------------------------------- shape in view
 function info(m) {
   const pm = st.meta.props, f = m.f, t = m.t; let s = 0, lo = Infinity, hi = 0;
@@ -359,5 +386,6 @@ function info(m) {
     ["Shape", name], ["Appendage", `length ${f[0].toFixed(1)} mm, ostium ${f[1].toFixed(1)} mm`],
     ...["RSPV", "RIPV", "LSPV", "LIPV"].map(v => [v + " direction", ang(v)]),
     ["Wall thickness", `mean ${(s / t.length).toFixed(2)} mm (node average), ${lo.toFixed(2)} to ${hi.toFixed(2)} mm`],
+    ...(m.chk ? [["Size and shape check", m.chk.pass ? "<b class='ok'>pass</b>" : "<b class='bad'>fail</b>: " + checkWhy(m.chk)]] : []),
   ].map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join("");
 }

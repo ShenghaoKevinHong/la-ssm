@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SSM_Builder lite</title>
-<link rel="stylesheet" href="lite.css?v=20261207">
+<link rel="stylesheet" href="lite.css?v=20261207b">
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
@@ -32,6 +32,7 @@
       </select>
     </div>
     <div id="legend"></div>
+    <button id="check" hidden></button>
     <div id="busy" hidden><span class="spin"></span><span id="busytext">Building the shape</span></div>
     <div id="loading"><div class="bar"><div id="loadbar"></div></div><div id="loadtext">Loading the model</div></div>
   </section>
@@ -71,8 +72,8 @@
     <div class="panel" id="p3">
       <h2>Generate <button class="info" data-help="gen">i</button></h2>
       <p class="help" id="h_gen" hidden>Every shape is drawn and built on your phone with the same model and the same numbers as the desktop SSM_Builder.
-        The desktop version then checks each shape for folds and repairs it; this lite version shows the shape as drawn, without checks or repair,
-        so a small fold can now and then appear, mostly next to a vein ring.</p>
+        Every shape gets the desktop's size and shape check (badge on the view). The desktop version also checks each shape for folds and repairs it;
+        this lite version shows the shape as drawn, without fold check or repair, so a small fold can now and then appear, mostly next to a vein ring.</p>
       <p class="note">Shape model <button class="info" data-help="smodel">i</button></p>
       <p class="help" id="h_smodel" hidden>Both models are built beforehand from the same 42 atria, with 12 modes each. Log stretch (rotation-and-stretch): every triangle
         is turned and stretched, and your phone rebuilds the nodes with a solve; turns stay turns, so large changes keep their shape. Linear (Scalismo): every node
@@ -118,12 +119,17 @@
     </div>
 
     <div class="panel info" id="pinfo">
-      <h3>Shape in view</h3>
+      <h3>Shape in view <button class="info" data-help="check">i</button></h3>
+      <p class="help" id="h_check" hidden>Size and shape check, the same tests and limits as the desktop SSM_Builder. Size: 16 measures (area of the body,
+        appendage and each vein; length of every ostium ring and open end; mitral rim) must lie between 0.8 × the smallest and 1.25 × the largest of
+        the 42 patients. Shape: no more sharp bends, sliver or shrunk triangles than 1.5 × the worst patient, and no ring, open end or vein tube
+        flatter than 0.8 × the flattest patient. Pass = no flag at all. Not checked on the phone: folds and triangles cutting through each other
+        (the desktop checks and repairs those). Tap the badge on the view for the reason of a fail.</p>
       <table class="kv" id="shapeinfo"></table>
     </div>
     <p class="foot"><a href="../">All pages</a> · <a href="../video/">EP and EM video</a></p>
   </section>
 </div>
-<script type="module" src="app.js?v=20261207"></script>
+<script type="module" src="app.js?v=20261207b"></script>
 </body>
 </html>

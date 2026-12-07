@@ -21,6 +21,11 @@ header { background: var(--blue); color: #fff; padding: 8px 14px calc(8px) 14px;
 #legend .grad { width: 150px; height: 10px; border-radius: 3px; margin: 2px 0; }
 #legend .ends { display: flex; justify-content: space-between; }
 #legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px 0 6px; vertical-align: -1px; }
+#check { position: absolute; left: 8px; top: 44px; font: inherit; font-size: 12.5px; font-weight: 600; border-radius: 7px; padding: 4px 8px;
+         border: 1px solid; background: rgba(255,255,255,.92); }
+#check.ok { color: var(--green); border-color: var(--green); }
+#check.bad { color: #c92a2a; border-color: #c92a2a; }
+b.ok { color: var(--green); } b.bad { color: #c92a2a; }
 #busy { position: absolute; right: 10px; bottom: 10px; font-size: 12.5px; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; display: flex; gap: 6px; align-items: center; }
 .spin { width: 12px; height: 12px; border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: sp .8s linear infinite; }
 @keyframes sp { to { transform: rotate(360deg); } }
